@@ -10,6 +10,7 @@
     <string name="add_account_title">Добавить аккаунт</string>
     <string name="authenticator_link">Ссылка аутентификатора</string>
     <string name="invalid_authenticator_link">Введите корректную ссылку otpauth://totp/ с именем аккаунта и секретным ключом</string>
+    <string name="entry_added">Аккаунт добавлен</string>
     <string name="add">Добавить</string>
     <string name="cancel">Отмена</string>
 </resources>

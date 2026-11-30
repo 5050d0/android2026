@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,70 +45,43 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
-import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.seconds
 
-private val AccountGroups = listOf("All", "Personal", "Work", "Other")
-
-private val ExampleEntries = listOf(
-    Entry(issuer = "Google", username = "example@gmail.com", group = "Personal"),
-    Entry(issuer = "Yandex", username = "example2@ya.ru", group = "Other"),
-    Entry(issuer = "Github", username = "example@gmail.com", group = "Work"),
-    Entry(issuer = "Google", username = "example@gmail.com", group = "Personal"),
-)
-
-private val EntriesSaver = listSaver<List<Entry>, String>(
-    save = { entries ->
-        entries.flatMap { entry ->
-            listOf(entry.uuid.toString(), entry.group, generateOtpAuthLink(entry))
-        }
-    },
-    restore = { saved ->
-        saved.chunked(3).map { (uuid, group, link) ->
-            requireNotNull(parseOtpAuthLink(link)).apply {
-                this.uuid = java.util.UUID.fromString(uuid)
-                this.group = group
-            }
-        }
-    },
-)
-
-enum class AuthenticatorScreenState {
-    Loading,
-    Content,
-    Empty,
-    Error,
-}
+private val AccountGroups = listOf(ALL_GROUP, "Personal", "Work", "Other")
 
 class MainActivity : ComponentActivity() {
     val tag = "MainActivityLifecycle"
 
-
+    private val authenticatorViewModel: AuthenticatorViewModel by viewModels()
     private val selectedEntry = mutableStateOf<Entry?>(null)
     private val linkError = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Log.i(tag, "onCreate: savedInstanceState=${savedInstanceState}")
+        Log.i(tag, "onCreate: restoringState=${savedInstanceState != null}")
         enableEdgeToEdge()
 
         if (savedInstanceState != null) {
@@ -116,33 +92,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ConvenientAuthenticatorTheme {
-                AuthenticatorScreenContainer()
+                AuthenticatorScreenContainer(authenticatorViewModel)
             }
-//            ConvenientAuthenticatorTheme {
-//                Scaffold(
-//                    modifier = Modifier.fillMaxSize()
-//                ) { innerPadding ->
-//                    Column(
-//                        modifier = Modifier.padding(innerPadding)
-//                    ) {
-//                        val entry = selectedEntry.value
-//                        val error = linkError.value
-//                        when {
-//                            error != null -> {
-//                                Text(text = error)
-//                            }
-//
-//                            entry != null -> {
-//                                TotpBlock(entry = entry, shareEntry = ::shareEntry)
-//                            }
-//
-//                            else -> {
-//                                Greeting()
-//                            }
-//                        }
-//                    }
-//                }
-//            }
         }
     }
 
@@ -247,16 +198,7 @@ class MainActivity : ComponentActivity() {
 
 
 @Composable
-fun Greeting(modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello, user!",
-        modifier = modifier
-    )
-}
-
-
-@Composable
-fun TotpBlock(entry: Entry, modifier: Modifier = Modifier, shareEntry: (Entry) -> Unit) {
+fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -311,10 +253,7 @@ fun TotpBlock(entry: Entry, modifier: Modifier = Modifier, shareEntry: (Entry) -
                 }
 
                 Text(
-                    text = entry.getCode().toString()
-                        .padStart(entry.digits, '0')
-                        .chunked(3)
-                        .joinToString(" "),
+                    text = entry.code,
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.displayLarge,
                     maxLines = 1,
@@ -336,84 +275,60 @@ fun TotpBlock(entry: Entry, modifier: Modifier = Modifier, shareEntry: (Entry) -
 fun TotpBlockPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
         TotpBlock(
-            Entry(
-                "secret",
-                "issuer",
-                "user",
-                period = 30,
-                hashAlgorithm = HashAlgorithm.SHA1,
-                digits = 6
-            ),
-            shareEntry = {}
+            EntryUiState(
+                id = "preview",
+                issuer = "issuer",
+                username = "user",
+                code = "555 444"
+            )
         )
     }
 }
 
 
 @Composable
-fun AuthenticatorScreenContainer() {
-    var state by rememberSaveable {
-        mutableStateOf(AuthenticatorScreenState.entries.random())
-    }
-    var selectedGroup by rememberSaveable { mutableStateOf("All") }
-    var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var entries by rememberSaveable(stateSaver = EntriesSaver) {
-        mutableStateOf(ExampleEntries)
-    }
-
-    LaunchedEffect(state) {
-        if (state == AuthenticatorScreenState.Loading) {
-            delay(1.5.seconds)
-            state = listOf(
-                AuthenticatorScreenState.Content,
-                AuthenticatorScreenState.Empty,
-                AuthenticatorScreenState.Error,
-            ).random()
+private fun AuthenticatorScreenContainer(viewModel: AuthenticatorViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val message = state.messages.firstOrNull()
+    if (message != null) {
+        val text = stringResource(message.text)
+        LaunchedEffect(lifecycle, message.id, text) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snackbarHostState.showSnackbar(text)
+                viewModel.messageShown(message.id)
+            }
         }
     }
 
     AuthenticatorScreen(
         state = state,
-        entries = entries,
-        selectedGroup = selectedGroup,
-        onGroupSelected = { selectedGroup = it },
-        onAdd = { showAddDialog = true },
-        onRetry = { state = AuthenticatorScreenState.Loading },
+        onGroupSelected = viewModel::selectGroup,
+        onAdd = viewModel::openAddEntry,
+        onRetry = viewModel::retry,
+        onLinkChange = viewModel::changeLink,
+        onDismissAdd = viewModel::closeAddEntry,
+        onSubmitAdd = viewModel::addEntry,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     )
-
-    if (showAddDialog) {
-        AddEntryDialog(
-            onDismiss = { showAddDialog = false },
-            onAdd = { entry ->
-                entry.group = if (selectedGroup == "All") "Other" else selectedGroup
-                entries = listOf(entry) + entries
-                state = AuthenticatorScreenState.Content
-                showAddDialog = false
-            },
-        )
-    }
 }
 
 @Composable
 fun AuthenticatorScreen(
-    state: AuthenticatorScreenState = AuthenticatorScreenState.Content,
-    entries: List<Entry> = ExampleEntries,
-    selectedGroup: String = "All",
+    state: AuthenticatorUiState,
     onGroupSelected: (String) -> Unit = {},
     onAdd: () -> Unit = {},
     onMenu: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onLinkChange: (String) -> Unit = {},
+    onDismissAdd: () -> Unit = {},
+    onSubmitAdd: () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
 ) {
-
-    val filteredEntries = entries.filter { entry ->
-        selectedGroup == "All" || entry.group == selectedGroup
-    }
-    val displayState = if (
-        state == AuthenticatorScreenState.Content && filteredEntries.isEmpty()
-    ) AuthenticatorScreenState.Empty else state
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = snackbarHost,
         topBar = {
             Column(
                 modifier = Modifier
@@ -431,14 +346,14 @@ fun AuthenticatorScreen(
         },
         bottomBar = {
             GroupSelector(
-                selectedGroup = selectedGroup,
+                selectedGroup = state.selectedGroup,
                 onGroupSelected = onGroupSelected,
             )
         }
     ) { insets ->
-        if (displayState != AuthenticatorScreenState.Content) {
+        if (state.status != AuthenticatorScreenState.Content) {
             AuthenticatorStatusContent(
-                state = displayState,
+                state = state.status,
                 onRetry = onRetry,
                 modifier = Modifier
                     .fillMaxSize()
@@ -449,22 +364,36 @@ fun AuthenticatorScreen(
             return@Scaffold
         }
 
+        val direction = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets)
+                .padding(
+                    start = insets.calculateStartPadding(direction),
+                    top = insets.calculateTopPadding(),
+                    end = insets.calculateEndPadding(direction),
+                )
                 .consumeWindowInsets(insets),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                bottom = 32.dp,
+                bottom = insets.calculateBottomPadding() + 32.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(filteredEntries, key = { it.uuid }) { entry ->
-                TotpBlock(entry, shareEntry = {})
+            items(state.entries, key = { it.id }) { entry ->
+                TotpBlock(entry)
             }
         }
+    }
+
+    state.addEntry?.let { draft ->
+        AddEntryDialog(
+            state = draft,
+            onLinkChange = onLinkChange,
+            onDismiss = onDismissAdd,
+            onAdd = onSubmitAdd,
+        )
     }
 }
 
@@ -515,7 +444,8 @@ private fun GroupSelector(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 24.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Row(
             modifier = Modifier
@@ -623,7 +553,12 @@ private fun AuthenticatorStatusContent(
 @Composable
 fun AuthenticatorScreenPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen()
+        AuthenticatorScreen(
+            AuthenticatorUiState(
+                status = AuthenticatorScreenState.Content,
+                entries = exampleUiEntries()
+            )
+        )
     }
 }
 
@@ -631,7 +566,13 @@ fun AuthenticatorScreenPreview() {
 @Composable
 fun AuthenticatorWorkPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen(selectedGroup = "Work")
+        AuthenticatorScreen(
+            AuthenticatorUiState(
+                status = AuthenticatorScreenState.Content,
+                entries = exampleUiEntries("Work"),
+                selectedGroup = "Work",
+            )
+        )
     }
 }
 
@@ -639,7 +580,7 @@ fun AuthenticatorWorkPreview() {
 @Composable
 fun AuthenticatorLoadingPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen(state = AuthenticatorScreenState.Loading)
+        AuthenticatorScreen(AuthenticatorUiState())
     }
 }
 
@@ -647,7 +588,7 @@ fun AuthenticatorLoadingPreview() {
 @Composable
 fun AuthenticatorEmptyPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen(state = AuthenticatorScreenState.Empty)
+        AuthenticatorScreen(AuthenticatorUiState(status = AuthenticatorScreenState.Empty))
     }
 }
 
@@ -655,6 +596,6 @@ fun AuthenticatorEmptyPreview() {
 @Composable
 fun AuthenticatorErrorPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen(state = AuthenticatorScreenState.Error)
+        AuthenticatorScreen(AuthenticatorUiState(status = AuthenticatorScreenState.Error))
     }
 }
