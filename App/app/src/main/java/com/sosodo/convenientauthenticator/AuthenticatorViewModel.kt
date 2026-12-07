@@ -1,6 +1,5 @@
 package com.sosodo.convenientauthenticator
 
-import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,68 +11,23 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
-internal const val ALL_GROUP = "All"
 private const val GROUP_KEY = "authenticator.group"
 private const val DRAFT_KEY = "authenticator.draft"
-private const val RESULT_KEY = "authenticator.result"
-
-enum class AuthenticatorScreenState {
-    Loading,
-    Content,
-    Empty,
-    Error,
-}
-
-data class EntryUiState(
-    val id: String,
-    val issuer: String,
-    val username: String,
-    val code: String,
-)
-
-data class AddEntryUiState(
-    val link: String = "",
-    @get:StringRes val error: Int? = null,
-)
-
-data class SnackbarMessage(val id: Long, @get:StringRes val text: Int)
-
-data class AuthenticatorUiState(
-    val status: AuthenticatorScreenState = AuthenticatorScreenState.Loading,
-    val entries: List<EntryUiState> = emptyList(),
-    val selectedGroup: String = ALL_GROUP,
-    val addEntry: AddEntryUiState? = null,
-    val messages: List<SnackbarMessage> = emptyList(),
-)
-
-private fun createExampleEntries() = listOf(
-    Entry(issuer = "Google", username = "example@gmail.com", group = "Personal"),
-    Entry(issuer = "Yandex", username = "example2@ya.ru", group = "Other"),
-    Entry(issuer = "Github", username = "example@gmail.com", group = "Work"),
-    Entry(issuer = "Google", username = "example@gmail.com", group = "Personal"),
-)
-
-private fun Entry.toUiState() = EntryUiState(
-    id = uuid.toString(),
-    issuer = issuer,
-    username = username,
-    code = getCode().toString().padStart(digits, '0').chunked(3).joinToString(" "),
-)
-
-private fun List<Entry>.toUiEntries(group: String) =
-    filter { group == ALL_GROUP || it.group == group }
-        .map { it.toUiState() }
-
-private val PreviewEntries = createExampleEntries()
-
-internal fun exampleUiEntries(group: String = ALL_GROUP) = PreviewEntries.toUiEntries(group)
+private const val LOAD_STATUS_KEY = "authenticator.result"
 
 class AuthenticatorViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
+    private enum class DemoLoadStatus {
+        Loading,
+        Content,
+        Empty,
+        Error,
+    }
+
     private var entries = createExampleEntries()
-    private var result = AuthenticatorScreenState.Loading
-    private var loading: Job? = null
+    private var demoLoadStatus = DemoLoadStatus.Loading
+    private var loadJob: Job? = null
     private var nextMessageId = 0L
 
     private val _uiState = MutableStateFlow(
@@ -85,70 +39,85 @@ class AuthenticatorViewModel(
     val uiState = _uiState.asStateFlow()
 
     init {
-        val savedResult = savedState.get<String>(RESULT_KEY)
-        val initial = AuthenticatorScreenState.entries.firstOrNull { it.name == savedResult }
-            ?: AuthenticatorScreenState.entries.random()
-        load(initial)
+        val savedStatus = savedState.get<String>(LOAD_STATUS_KEY)
+        val initialStatus = DemoLoadStatus.entries.firstOrNull { it.name == savedStatus }
+            ?: DemoLoadStatus.entries.random()
+        load(initialStatus)
     }
 
-    fun retry() = load(AuthenticatorScreenState.Loading)
+    fun onAction(action: AuthenticatorAction) {
+        when (action) {
+            AuthenticatorAction.Retry -> load(DemoLoadStatus.Loading)
+            is AuthenticatorAction.GroupSelected -> selectGroup(action.group)
+            AuthenticatorAction.AddEntryClicked -> openAddEntry()
+            is AuthenticatorAction.LinkChanged -> changeLink(action.link)
+            AuthenticatorAction.AddEntryDismissed -> closeAddEntry()
+            AuthenticatorAction.AddEntrySubmitted -> addEntry()
+            AuthenticatorAction.MenuClicked -> Unit
+            is AuthenticatorAction.MessageShown -> messageShown(action.id)
+        }
+    }
 
-    private fun load(requested: AuthenticatorScreenState) {
-        loading?.cancel()
-        savedState[RESULT_KEY] = requested.name
-        result = requested
-        _uiState.update { withVisibleEntries(it) }
-        if (requested != AuthenticatorScreenState.Loading) return
+    private fun load(status: DemoLoadStatus) {
+        loadJob?.cancel()
+        setLoadStatus(status)
+        _uiState.update { withScreenState(it) }
+        if (status != DemoLoadStatus.Loading) return
 
-        loading = viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             delay(1.5.seconds)
-            result = listOf(
-                AuthenticatorScreenState.Content,
-                AuthenticatorScreenState.Empty,
-                AuthenticatorScreenState.Error,
+            val loadedStatus = listOf(
+                DemoLoadStatus.Content,
+                DemoLoadStatus.Empty,
+                DemoLoadStatus.Error,
             ).random()
-            savedState[RESULT_KEY] = result.name
-            _uiState.update { withVisibleEntries(it) }
+            setLoadStatus(loadedStatus)
+            _uiState.update { withScreenState(it) }
         }
     }
 
-    fun selectGroup(group: String) {
+    private fun setLoadStatus(status: DemoLoadStatus) {
+        demoLoadStatus = status
+        savedState[LOAD_STATUS_KEY] = status.name
+    }
+
+    private fun selectGroup(group: String) {
         savedState[GROUP_KEY] = group
-        _uiState.update { withVisibleEntries(it.copy(selectedGroup = group)) }
+        _uiState.update { withScreenState(it.copy(selectedGroup = group)) }
     }
 
-    private fun withVisibleEntries(state: AuthenticatorUiState): AuthenticatorUiState {
-        val visible = if (result == AuthenticatorScreenState.Content) {
-            entries.toUiEntries(state.selectedGroup)
-        } else {
-            emptyList()
+    private fun withScreenState(state: AuthenticatorUiState): AuthenticatorUiState {
+        val screenState = when (demoLoadStatus) {
+            DemoLoadStatus.Loading -> AuthenticatorScreenState.Loading
+            DemoLoadStatus.Empty -> AuthenticatorScreenState.Empty
+            DemoLoadStatus.Error -> AuthenticatorScreenState.Error
+            DemoLoadStatus.Content -> {
+                val visibleEntries = entries.toUiEntries(state.selectedGroup)
+                if (visibleEntries.isEmpty()) AuthenticatorScreenState.Empty
+                else AuthenticatorScreenState.Content(visibleEntries)
+            }
         }
-        val status = if (result == AuthenticatorScreenState.Content && visible.isEmpty()) {
-            AuthenticatorScreenState.Empty
-        } else {
-            result
-        }
-        return state.copy(status = status, entries = visible)
+        return state.copy(screenState = screenState)
     }
 
-    fun openAddEntry() {
+    private fun openAddEntry() {
         if (_uiState.value.addEntry != null) return
         savedState[DRAFT_KEY] = ""
         _uiState.update { it.copy(addEntry = AddEntryUiState()) }
     }
 
-    fun changeLink(link: String) {
+    private fun changeLink(link: String) {
         if (_uiState.value.addEntry == null) return
         savedState[DRAFT_KEY] = link
         _uiState.update { it.copy(addEntry = AddEntryUiState(link = link)) }
     }
 
-    fun closeAddEntry() {
+    private fun closeAddEntry() {
         savedState.remove<String>(DRAFT_KEY)
         _uiState.update { it.copy(addEntry = null) }
     }
 
-    fun addEntry() {
+    private fun addEntry() {
         val state = _uiState.value
         val draft = state.addEntry ?: return
         val link = draft.link.trim()
@@ -164,18 +133,17 @@ class AuthenticatorViewModel(
         }
 
         entry.group = if (state.selectedGroup == ALL_GROUP) "Other" else state.selectedGroup
-        loading?.cancel()
+        loadJob?.cancel()
         entries = entries + listOf(entry)
-        result = AuthenticatorScreenState.Content
-        savedState[RESULT_KEY] = result.name
+        setLoadStatus(DemoLoadStatus.Content)
         savedState.remove<String>(DRAFT_KEY)
         val message = SnackbarMessage(nextMessageId++, R.string.entry_added)
         _uiState.update {
-            withVisibleEntries(it.copy(addEntry = null, messages = it.messages + message))
+            withScreenState(it.copy(addEntry = null, messages = it.messages + message))
         }
     }
 
-    fun messageShown(id: Long) {
+    private fun messageShown(id: Long) {
         _uiState.update { state ->
             if (state.messages.firstOrNull()?.id == id) {
                 state.copy(messages = state.messages.drop(1))
