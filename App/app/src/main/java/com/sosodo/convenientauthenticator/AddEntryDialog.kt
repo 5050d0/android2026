@@ -9,11 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -25,52 +21,35 @@ import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
 
 @Composable
 fun AddEntryDialog(
+    state: AddEntryUiState,
+    onLinkChange: (String) -> Unit,
     onDismiss: () -> Unit,
-    onAdd: (Entry) -> Unit,
+    onAdd: () -> Unit,
 ) {
-    var link by rememberSaveable { mutableStateOf("") }
-    var showError by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
-
-    fun submit() {
-        val entry = try {
-            parseOtpAuthLink(link.trim())
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-
-        if (entry == null) {
-            showError = true
-        } else {
-            onAdd(entry)
-        }
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_account_title)) },
         text = {
             OutlinedTextField(
-                value = link,
-                onValueChange = {
-                    link = it
-                    showError = false
-                },
+                value = state.link,
+                onValueChange = onLinkChange,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),
                 label = { Text(stringResource(R.string.authenticator_link)) },
                 placeholder = { Text("otpauth://totp/…") },
                 singleLine = true,
-                isError = showError,
-                supportingText = if (showError) {
-                    { Text(stringResource(R.string.invalid_authenticator_link)) }
+                isError = state.error != null,
+                supportingText = if (state.error != null) {
+                    { Text(stringResource(state.error)) }
                 } else null,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
+                keyboardActions = KeyboardActions(onDone = { onAdd() }),
             )
 
             LaunchedEffect(Unit) {
@@ -78,7 +57,7 @@ fun AddEntryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { submit() }, enabled = link.isNotBlank()) {
+            TextButton(onClick = onAdd, enabled = state.link.isNotBlank()) {
                 Text(stringResource(R.string.add))
             }
         },
@@ -94,6 +73,6 @@ fun AddEntryDialog(
 @Composable
 private fun AddEntryDialogPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AddEntryDialog(onDismiss = {}, onAdd = {})
+        AddEntryDialog(state = AddEntryUiState(), onLinkChange = {}, onDismiss = {}, onAdd = {})
     }
 }

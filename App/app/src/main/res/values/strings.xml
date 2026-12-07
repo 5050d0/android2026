@@ -10,6 +10,11 @@
     <string name="add_account_title">Добавить аккаунт</string>
     <string name="authenticator_link">Ссылка аутентификатора</string>
     <string name="invalid_authenticator_link">Введите корректную ссылку otpauth://totp/ с именем аккаунта и секретным ключом</string>
+    <string name="entry_added">Аккаунт добавлен</string>
     <string name="add">Добавить</string>
     <string name="cancel">Отмена</string>
+    <string name="give_us_permissions">Разрешение на камеру требуется для сканирования QR-кодов</string>
+    <string name="give_us_permissions_button">Открыть настройки</string>
+    <string name="give_us_permissions_text">Случайно отклонили запрос?\nДля выдачи права откройте настройки</string>
+    <string name="give_us_permissions_button_deny">Нет, спасибо</string>
 </resources>
