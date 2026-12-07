@@ -13,4 +13,8 @@
     <string name="entry_added">Аккаунт добавлен</string>
     <string name="add">Добавить</string>
     <string name="cancel">Отмена</string>
+    <string name="give_us_permissions">Разрешение на камеру требуется для сканирования QR-кодов</string>
+    <string name="give_us_permissions_button">Открыть настройки</string>
+    <string name="give_us_permissions_text">Случайно отклонили запрос?\nДля выдачи права откройте настройки</string>
+    <string name="give_us_permissions_button_deny">Нет, спасибо</string>
 </resources>

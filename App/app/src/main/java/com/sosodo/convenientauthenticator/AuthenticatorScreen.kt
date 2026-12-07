@@ -124,6 +124,27 @@ fun AuthenticatorScreen(
                 }
             }
 
+            AuthenticatorScreenState.PermissionRequested -> AuthenticatorStatusContent(
+                statusModifier
+            ) {
+                Text(
+                    text = stringResource(R.string.give_us_permissions),
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.give_us_permissions_text),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = { onAction(AuthenticatorAction.PermissonOpenSettings) }) {
+                    Text(stringResource(R.string.give_us_permissions_button))
+                }
+                Button(onClick = { onAction(AuthenticatorAction.PermissionDeny) }) {
+                    Text(stringResource(R.string.give_us_permissions_button_deny))
+                }
+            }
+
             is AuthenticatorScreenState.Content -> {
                 AuthenticatorEntryList(screenState.entries, insets)
             }
@@ -329,5 +350,13 @@ fun AuthenticatorEmptyPreview() {
 fun AuthenticatorErrorPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
         AuthenticatorScreen(AuthenticatorUiState(screenState = AuthenticatorScreenState.Error))
+    }
+}
+
+@Preview(name = "Authenticator - Permission request", showBackground = true)
+@Composable
+fun AuthenticatorPermissionRequestPreview() {
+    ConvenientAuthenticatorTheme(dynamicColor = false) {
+        AuthenticatorScreen(AuthenticatorUiState(screenState = AuthenticatorScreenState.PermissionRequested))
     }
 }

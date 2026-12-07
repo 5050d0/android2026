@@ -23,6 +23,7 @@ class AuthenticatorViewModel(
         Content,
         Empty,
         Error,
+        PermissionRequest,
     }
 
     private var entries = createExampleEntries()
@@ -54,6 +55,8 @@ class AuthenticatorViewModel(
             AuthenticatorAction.AddEntryDismissed -> closeAddEntry()
             AuthenticatorAction.AddEntrySubmitted -> addEntry()
             AuthenticatorAction.MenuClicked -> Unit
+            AuthenticatorAction.PermissionDeny -> load(DemoLoadStatus.Loading)
+            AuthenticatorAction.PermissonOpenSettings -> Unit
             is AuthenticatorAction.MessageShown -> messageShown(action.id)
         }
     }
@@ -70,7 +73,9 @@ class AuthenticatorViewModel(
                 DemoLoadStatus.Content,
                 DemoLoadStatus.Empty,
                 DemoLoadStatus.Error,
-            ).random()
+                DemoLoadStatus.PermissionRequest,
+
+                ).random()
             setLoadStatus(loadedStatus)
             _uiState.update { withScreenState(it) }
         }
@@ -91,6 +96,7 @@ class AuthenticatorViewModel(
             DemoLoadStatus.Loading -> AuthenticatorScreenState.Loading
             DemoLoadStatus.Empty -> AuthenticatorScreenState.Empty
             DemoLoadStatus.Error -> AuthenticatorScreenState.Error
+            DemoLoadStatus.PermissionRequest -> AuthenticatorScreenState.PermissionRequested
             DemoLoadStatus.Content -> {
                 val visibleEntries = entries.toUiEntries(state.selectedGroup)
                 if (visibleEntries.isEmpty()) AuthenticatorScreenState.Empty
