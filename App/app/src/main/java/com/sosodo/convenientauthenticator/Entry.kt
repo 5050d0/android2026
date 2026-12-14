@@ -8,38 +8,17 @@ enum class HashAlgorithm(val title: String) {
     SHA512("SHA512")
 }
 
-class Entry {
-    var uuid: UUID = UUID.randomUUID()
-    var secret: String = ""
-    var issuer: String = ""
-    var username: String = ""
-    var hashAlgorithm: HashAlgorithm = HashAlgorithm.SHA1
-    var period: Int = 30
-    var digits: Int = 6
-    var group: String = ""
+data class Entry(
+    val secret: String = "SECRET",
+    val issuer: String,
+    val username: String,
+    val period: Int = 30,
+    val hashAlgorithm: HashAlgorithm = HashAlgorithm.SHA1,
+    val digits: Int = 6,
+    val group: String = "",
+    val uuid: UUID = UUID.randomUUID(),
+) {
+    fun getCode(): Int = 555444
 
-    constructor(
-        secret: String = "SECRET",
-        issuer: String,
-        username: String,
-        period: Int = 30,
-        hashAlgorithm: HashAlgorithm = HashAlgorithm.SHA1,
-        digits: Int = 6,
-        group: String = "",
-    ) {
-        this.secret = secret
-        this.issuer = issuer
-        this.username = username
-        this.period = period
-        this.hashAlgorithm = hashAlgorithm
-        this.digits = digits
-        this.group = group
-    }
-
-
-    fun getCode(): Int {
-        return 555444
-    }
-
-
+    override fun toString(): String = "Entry(uuid=$uuid)"
 }

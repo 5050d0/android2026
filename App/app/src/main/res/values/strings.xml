@@ -11,6 +11,15 @@
     <string name="authenticator_link">Ссылка аутентификатора</string>
     <string name="invalid_authenticator_link">Введите корректную ссылку otpauth://totp/ с именем аккаунта и секретным ключом</string>
     <string name="entry_added">Аккаунт добавлен</string>
+    <string name="entry_detail">Аккаунт</string>
+    <string name="select_entry">Выберите аккаунт</string>
+    <string name="entry_not_found">Аккаунт не найден</string>
+    <string name="invalid_entry_link">Некорректная ссылка на аккаунт</string>
+    <string name="navigate_back">Назад</string>
+    <string name="entry_issuer">Название сервиса</string>
+    <string name="entry_username">Имя аккаунта</string>
+    <string name="entry_group">Группа</string>
+    <string name="save_entry">Сохранить</string>
     <string name="add">Добавить</string>
     <string name="cancel">Отмена</string>
     <string name="give_us_permissions">Разрешение на камеру требуется для сканирования QR-кодов</string>

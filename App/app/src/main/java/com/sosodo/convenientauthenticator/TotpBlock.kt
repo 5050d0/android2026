@@ -27,13 +27,14 @@ import androidx.compose.ui.unit.dp
 import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
 
 @Composable
-fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier) {
+fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier, selected: Boolean = false) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 96.dp),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
