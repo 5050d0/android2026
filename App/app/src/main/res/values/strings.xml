@@ -26,4 +26,7 @@
     <string name="give_us_permissions_button">Открыть настройки</string>
     <string name="give_us_permissions_text">Случайно отклонили запрос?\nДля выдачи права откройте настройки</string>
     <string name="give_us_permissions_button_deny">Нет, спасибо</string>
+    <string name="search_entries">Поиск</string>
+    <string name="clear_search">Очистить поиск</string>
+    <string name="empty_search">Ничего не найдено</string>
 </resources>

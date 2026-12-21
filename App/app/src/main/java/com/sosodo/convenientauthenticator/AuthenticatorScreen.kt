@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +80,23 @@ fun AuthenticatorScreen(
                     onAdd = { onAction(AuthenticatorAction.AddEntryClicked) },
                     onMenu = { onAction(AuthenticatorAction.MenuClicked) },
                 )
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = { onAction(AuthenticatorAction.QueryChanged(it)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.search_entries)) },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onAction(AuthenticatorAction.QueryChanged("")) }) {
+                                Icon(Icons.Default.Close, stringResource(R.string.clear_search))
+                            }
+                        }
+                    },
+                )
             }
         },
         bottomBar = {
@@ -114,6 +133,14 @@ fun AuthenticatorScreen(
                 }
             }
 
+            AuthenticatorScreenState.EmptySearch -> AuthenticatorStatusContent(statusModifier) {
+                Text(
+                    text = stringResource(R.string.empty_search),
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
             AuthenticatorScreenState.Error -> AuthenticatorStatusContent(statusModifier) {
                 Text(
                     text = stringResource(R.string.load_entries_error),
@@ -148,7 +175,9 @@ fun AuthenticatorScreen(
             }
 
             is AuthenticatorScreenState.Content -> {
-                AuthenticatorEntryList(screenState.entries, insets, selectedEntryId, onEntrySelected)
+                AuthenticatorEntryList(
+                    screenState.entries, insets, selectedEntryId, onEntrySelected,
+                )
             }
         }
     }
@@ -298,7 +327,7 @@ private fun AuthenticatorStatusContent(
     )
 }
 
-private val PreviewEntries = createExampleEntries()
+private val PreviewEntries = createExampleEntries().map { it.withGroup(exampleGroups) }
 
 @Preview(name = "Authenticator - Light", showBackground = true)
 @Preview(
