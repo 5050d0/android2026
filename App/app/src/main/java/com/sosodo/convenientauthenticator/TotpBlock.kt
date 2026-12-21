@@ -85,7 +85,7 @@ fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier, selected: Bool
                 Text(
                     text = entry.code,
                     color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayMedium,
                     maxLines = 1,
                     softWrap = false,
                 )
