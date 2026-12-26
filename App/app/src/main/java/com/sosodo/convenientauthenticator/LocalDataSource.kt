@@ -1,0 +1,68 @@
+package com.sosodo.convenientauthenticator
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+internal interface EntryStore {
+    val entries: Flow<List<Entry>>
+    suspend fun save(entries: List<Entry>)
+}
+
+internal class LocalDataSource(private val dao: EntryDao) : EntryStore {
+    override val entries = dao.observe().map { rows ->
+        rows.map { (row, group) ->
+            Entry(
+                uuid = UUID.fromString(row.id), issuer = row.issuer, username = row.username,
+                group = group.name, period = row.period, digits = row.digits,
+                hashAlgorithm = HashAlgorithm.valueOf(row.algorithm),
+                secret = row.encryptedSecret?.let { decrypt(it, row.id) }.orEmpty(),
+                remoteCode = if (row.remote) "" else null, lastSync = row.lastSync,
+            )
+        }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun save(entries: List<Entry>) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis() / 1000
+        dao.save(entries.map {
+            val remote = it.remoteCode != null
+            val id = it.uuid.toString()
+            EntryEntity(
+                id, it.issuer, it.username, it.group, it.period, it.digits, it.hashAlgorithm.name,
+                if (remote) null else encrypt(it.secret, id), remote, if (remote) now else 0,
+            )
+        })
+    }
+
+    private val key by lazy {
+        val alias = "authenticator.entries"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+            generateKey()
+        }
+    }
+
+    private fun encrypt(secret: String, id: String) = Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.ENCRYPT_MODE, key)
+        updateAAD(id.toByteArray())
+        iv + doFinal(secret.toByteArray())
+    }
+
+    private fun decrypt(data: ByteArray, id: String) = Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
+        updateAAD(id.toByteArray())
+        doFinal(data, 12, data.size - 12).decodeToString()
+    }
+}

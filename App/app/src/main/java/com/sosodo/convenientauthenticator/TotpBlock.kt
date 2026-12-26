@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,7 +31,12 @@ import androidx.compose.ui.unit.dp
 import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
 
 @Composable
-fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier, selected: Boolean = false) {
+fun TotpBlock(
+    entry: EntryUiState,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    nowMillis: () -> Long = { System.currentTimeMillis() },
+) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -47,6 +56,17 @@ fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier, selected: Bool
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
+                CircularProgressIndicator(
+                    progress = {
+                        if (entry.expiresAt == 0L) 1f
+                        else ((entry.expiresAt * 1000 - nowMillis()) / (entry.period * 1000f))
+                            .coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier.matchParentSize(),
+                    color = if (entry.remaining <= 5) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                )
                 Text(
                     text = entry.issuer.take(1).uppercase(),
                     color = MaterialTheme.colorScheme.primary,
@@ -66,19 +86,31 @@ fun TotpBlock(entry: EntryUiState, modifier: Modifier = Modifier, selected: Bool
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = entry.issuer,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = entry.username,
+                    Row(
                         modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = entry.issuer,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = entry.username,
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(if (entry.remote) R.drawable.ic_cloud else R.drawable.ic_device),
+                        contentDescription = stringResource(if (entry.remote) R.string.remote_entry else R.string.local_entry),
+                        modifier = Modifier.padding(end = 6.dp).size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 

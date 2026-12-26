@@ -1,47 +1,113 @@
 package com.sosodo.convenientauthenticator
 
 import java.util.UUID
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withTimeoutOrNull
 
-internal class AuthenticatorRepository {
-    private val accounts = EntryDataSource()
-    private val memberships = GroupDataSource()
+internal val CACHE_TTL = 5.minutes
 
-    private fun find(id: String, entries: List<Entry>, groups: Map<UUID, String>): Entry? =
-        entries.firstOrNull { it.uuid.toString() == id }?.withGroup(groups)
+internal class AuthenticatorRepository(
+    private val local: EntryStore,
+    private val remote: RemoteEntrySource = RemoteEntrySource(),
+) {
+    private data class Code(val value: String, val expiresAt: Long)
 
-    fun entry(id: String) = find(id, accounts.entries.value, memberships.groups.value)
+    private val codes = MutableStateFlow<Map<UUID, Code>>(emptyMap())
+    private val next = MutableStateFlow(0)
+    private val attempted = mutableMapOf<UUID, Long>()
 
-    fun observeEntry(id: String) = combine(accounts.entries, memberships.groups) { list, groups ->
-        find(id, list, groups)
-    }
-
-    fun save(entry: Entry) {
-        memberships.assign(entry.uuid, entry.group)
-        accounts.save(entry.copy(group = ""))
-    }
-
-    fun search(query: String, group: String) = flow {
-        val (entries, groups) = coroutineScope {
-            val accountsLoad = async { accounts.load() }
-            val groupsLoad = async { memberships.load() }
-            accountsLoad.await() to groupsLoad.await()
+    val entries = combine(local.entries, codes) { rows, current ->
+        rows.map { row ->
+            val code = current[row.uuid]
+            if (code == null || row.remoteCode == null) row
+            else row.copy(remoteCode = code.value, expiresAt = code.expiresAt)
         }
-        emitAll(combine(entries, groups) { list, assignments ->
-            val matches = list.map { it.withGroup(assignments) }.filter {
-                (group == ALL_GROUP || it.group == group) &&
-                        (it.issuer.contains(query, ignoreCase = true) ||
-                                it.username.contains(query, ignoreCase = true))
-            }
-            SearchResult(list.isEmpty(), matches)
-        })
     }
 
-    data class SearchResult(val noAccounts: Boolean, val matches: List<Entry>)
-}
+    suspend fun save(entry: Entry) = local.save(listOf(entry))
 
-internal fun Entry.withGroup(groups: Map<UUID, String>) = copy(group = groups[uuid] ?: "Other")
+    suspend fun refreshRemote(visible: List<Entry>, now: Long) {
+        val due = visible.filter {
+            it.remoteCode != null && it.expiresAt <= now && attempted[it.uuid] != now / it.period
+        }
+        if (due.isEmpty()) return
+        val response = remote.load("", ALL_GROUP, 1, due.map { it.uuid.toString() })
+        due.forEach { attempted[it.uuid] = now / it.period }
+        if (response.error == null) rememberCodes(response.items)
+    }
+
+    private fun rememberCodes(items: List<Entry>) {
+        val fresh = items.associate { it.uuid to Code(it.remoteCode.orEmpty(), it.expiresAt) }
+        codes.update { it + fresh }
+    }
+
+    fun loadMore() = next.update { it + 1 }
+
+    fun signIn(token: String) {
+        remote.token = token
+    }
+
+    private fun Entry.matches(query: String, selectedGroup: String) =
+        (selectedGroup == ALL_GROUP || group == selectedGroup) &&
+                (issuer.contains(query, ignoreCase = true) || username.contains(
+                    query,
+                    ignoreCase = true
+                ))
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun search(query: String, group: String) = pages(query, group).flatMapLatest { page ->
+        entries.map { list ->
+            val matches = list.filter { it.matches(query, group) }
+            page.copy(matches = matches, noAccounts = list.isEmpty())
+        }
+    }
+
+    private fun pages(query: String, group: String) = flow {
+        var page = 1
+        var loadedPages = (local.entries.first().count {
+            it.remoteCode != null && it.matches(query, group)
+        } + PAGE_SIZE - 1) / PAGE_SIZE
+        while (true) {
+            emit(SearchResult(loading = true))
+            val response = remote.load(query, group, page)
+            val request = next.value
+            if (response.error != null) {
+                val failure = SearchResult(error = response.error, firstPage = page == 1)
+                if (response.error == NetworkError.RateLimited) {
+                    emit(failure.copy(blocked = true))
+                    delay(5.seconds)
+                }
+                emit(failure)
+                if (response.error != NetworkError.Offline && response.error != NetworkError.Timeout) {
+                    next.first { it != request }
+                    continue
+                }
+            } else {
+                local.save(response.items)
+                rememberCodes(response.items)
+                loadedPages = maxOf(loadedPages, page)
+                if (page < loadedPages && response.hasMore) {
+                    page++
+                    continue
+                }
+                emit(SearchResult(hasMore = response.hasMore))
+                if (response.hasMore) page++
+            }
+            if (withTimeoutOrNull(CACHE_TTL) { next.first { it != request } } == null) page = 1
+        }
+    }
+
+    data class SearchResult(
+        val matches: List<Entry> = emptyList(),
+        val noAccounts: Boolean = false,
+        val loading: Boolean = false,
+        val hasMore: Boolean = false,
+        val error: NetworkError? = null,
+        val blocked: Boolean = false,
+        val firstPage: Boolean = false,
+    )
+}
