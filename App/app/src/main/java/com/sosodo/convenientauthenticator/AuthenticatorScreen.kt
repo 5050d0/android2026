@@ -50,13 +50,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
 
-private val AccountGroups = listOf(ALL_GROUP, "Personal", "Work", "Other")
+private val AccountGroups = listOf(ALL_GROUP) + ENTRY_GROUPS
 
 @Composable
 fun AuthenticatorScreen(
     state: AuthenticatorUiState,
     onAction: (AuthenticatorAction) -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
+    selectedEntryId: String? = null,
+    onEntrySelected: (String) -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -146,23 +148,19 @@ fun AuthenticatorScreen(
             }
 
             is AuthenticatorScreenState.Content -> {
-                AuthenticatorEntryList(screenState.entries, insets)
+                AuthenticatorEntryList(screenState.entries, insets, selectedEntryId, onEntrySelected)
             }
         }
-    }
-
-    state.addEntry?.let { draft ->
-        AddEntryDialog(
-            state = draft,
-            onLinkChange = { onAction(AuthenticatorAction.LinkChanged(it)) },
-            onDismiss = { onAction(AuthenticatorAction.AddEntryDismissed) },
-            onAdd = { onAction(AuthenticatorAction.AddEntrySubmitted) },
-        )
     }
 }
 
 @Composable
-private fun AuthenticatorEntryList(entries: List<EntryUiState>, insets: PaddingValues) {
+private fun AuthenticatorEntryList(
+    entries: List<EntryUiState>,
+    insets: PaddingValues,
+    selectedEntryId: String?,
+    onEntrySelected: (String) -> Unit,
+) {
     val direction = LocalLayoutDirection.current
     LazyColumn(
         modifier = Modifier
@@ -181,7 +179,16 @@ private fun AuthenticatorEntryList(entries: List<EntryUiState>, insets: PaddingV
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(entries, key = { it.id }) { entry ->
-            TotpBlock(entry)
+            val selected = entry.id == selectedEntryId
+            TotpBlock(
+                entry = entry,
+                modifier = Modifier.selectable(
+                    selected = selected,
+                    role = Role.Button,
+                    onClick = { onEntrySelected(entry.id) },
+                ),
+                selected = selected,
+            )
         }
     }
 }

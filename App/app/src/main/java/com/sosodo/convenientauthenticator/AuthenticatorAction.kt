@@ -11,4 +11,11 @@ sealed interface AuthenticatorAction {
     data object PermissonOpenSettings : AuthenticatorAction
     data object PermissionDeny : AuthenticatorAction
     data class MessageShown(val id: Long) : AuthenticatorAction
+    data class OpenEntryLink(val id: String) : AuthenticatorAction
+    data class ImportLinkReceived(val link: String) : AuthenticatorAction
+    data object InvalidEntryLink : AuthenticatorAction
+    data class DetailLinkHandled(val id: String) : AuthenticatorAction
+    data class EditChanged(val draft: EntryEditDraft) : AuthenticatorAction
+    data object EditDismissed : AuthenticatorAction
+    data object EditSaved : AuthenticatorAction
 }
