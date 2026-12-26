@@ -29,4 +29,17 @@
     <string name="search_entries">Поиск</string>
     <string name="clear_search">Очистить поиск</string>
     <string name="empty_search">Ничего не найдено</string>
+    <string name="local_entry">На устройстве</string>
+    <string name="remote_entry">На сервере - доступ только на чтение</string>
+    <string name="more_entries">Загрузить ещё</string>
+    <string name="auth_required">Войдите снова для доступа к серверу</string>
+    <string name="access_token">Тестовый токен</string>
+    <string name="sign_in">Войти</string>
+    <string name="remote_conflict">Данные изменились. Обновите список</string>
+    <string name="rate_limited">Слишком много запросов. Повторите через несколько секунд</string>
+    <string name="server_error">Ошибка сервера</string>
+    <string name="network_timeout">Сервер не ответил вовремя</string>
+    <string name="invalid_data">Некорректные данные сервера</string>
+    <string name="network_offline">Нет связи с сервером</string>
+    <string name="network_offline_hint">Доступны только локальные аккаунты</string>
 </resources>
