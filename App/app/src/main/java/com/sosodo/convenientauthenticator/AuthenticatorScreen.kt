@@ -40,12 +40,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -141,16 +149,8 @@ fun AuthenticatorScreen(
                 )
             }
 
-            AuthenticatorScreenState.Error -> AuthenticatorStatusContent(statusModifier) {
-                Text(
-                    text = stringResource(R.string.load_entries_error),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.Center,
-                )
-                Button(onClick = { onAction(AuthenticatorAction.Retry) }) {
-                    Text(stringResource(R.string.retry))
-                }
+            is AuthenticatorScreenState.Error -> AuthenticatorStatusContent(statusModifier) {
+                NetworkFailure(screenState, onAction)
             }
 
             AuthenticatorScreenState.PermissionRequested -> AuthenticatorStatusContent(
@@ -176,7 +176,7 @@ fun AuthenticatorScreen(
 
             is AuthenticatorScreenState.Content -> {
                 AuthenticatorEntryList(
-                    screenState.entries, insets, selectedEntryId, onEntrySelected,
+                    screenState, insets, selectedEntryId, onEntrySelected, onAction,
                 )
             }
         }
@@ -185,12 +185,19 @@ fun AuthenticatorScreen(
 
 @Composable
 private fun AuthenticatorEntryList(
-    entries: List<EntryUiState>,
+    content: AuthenticatorScreenState.Content,
     insets: PaddingValues,
     selectedEntryId: String?,
     onEntrySelected: (String) -> Unit,
+    onAction: (AuthenticatorAction) -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
+    val frameTime = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillis { frameTime.longValue = System.currentTimeMillis() }
+        }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -207,10 +214,14 @@ private fun AuthenticatorEntryList(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(entries, key = { it.id }) { entry ->
+        if (content.failure?.firstPage == true) {
+            item { NetworkFailure(content.failure, onAction) }
+        }
+        items(content.entries, key = { it.id }) { entry ->
             val selected = entry.id == selectedEntryId
             TotpBlock(
                 entry = entry,
+                nowMillis = { frameTime.longValue },
                 modifier = Modifier.selectable(
                     selected = selected,
                     role = Role.Button,
@@ -218,6 +229,73 @@ private fun AuthenticatorEntryList(
                 ),
                 selected = selected,
             )
+        }
+        item {
+            when {
+                content.loading -> CircularProgressIndicator()
+                content.failure?.firstPage == false -> NetworkFailure(content.failure, onAction)
+                content.hasMore -> OutlinedButton(onClick = { onAction(AuthenticatorAction.LoadMore) }) {
+                    Text(stringResource(R.string.more_entries))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkFailure(
+    failure: AuthenticatorScreenState.Error,
+    onAction: (AuthenticatorAction) -> Unit,
+) {
+    val message = when (failure.reason) {
+        NetworkError.Unauthorized -> R.string.auth_required
+        NetworkError.Missing -> R.string.entry_not_found
+        NetworkError.Conflict -> R.string.remote_conflict
+        NetworkError.RateLimited -> R.string.rate_limited
+        NetworkError.Server -> R.string.server_error
+        NetworkError.Timeout -> R.string.network_timeout
+        NetworkError.InvalidData -> R.string.invalid_data
+        NetworkError.Offline -> R.string.network_offline
+        NetworkError.Unknown -> R.string.load_entries_error
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(message),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        if (failure.reason == NetworkError.Offline && failure.firstPage) {
+            Text(
+                text = stringResource(R.string.network_offline_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+        when (failure.reason) {
+            NetworkError.Unauthorized -> {
+                var token by remember { mutableStateOf("") }
+                OutlinedTextField(
+                    value = token, onValueChange = { token = it },
+                    label = { Text(stringResource(R.string.access_token)) },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                )
+                Button(
+                    enabled = token.matches(Regex("[!-~]+")),
+                    onClick = { onAction(AuthenticatorAction.SignIn(token)) },
+                ) { Text(stringResource(R.string.sign_in)) }
+            }
+
+            NetworkError.Conflict -> Button(onClick = { onAction(AuthenticatorAction.Retry) }) {
+                Text(stringResource(R.string.refresh))
+            }
+
+            else -> Button(
+                enabled = !failure.blocked,
+                onClick = { onAction(if (failure.firstPage) AuthenticatorAction.Retry else AuthenticatorAction.LoadMore) },
+            ) { Text(stringResource(R.string.retry)) }
         }
     }
 }
@@ -385,7 +463,13 @@ fun AuthenticatorEmptyPreview() {
 @Composable
 fun AuthenticatorErrorPreview() {
     ConvenientAuthenticatorTheme(dynamicColor = false) {
-        AuthenticatorScreen(AuthenticatorUiState(screenState = AuthenticatorScreenState.Error))
+        AuthenticatorScreen(
+            AuthenticatorUiState(
+                screenState = AuthenticatorScreenState.Error(
+                    NetworkError.Server
+                )
+            )
+        )
     }
 }
 
