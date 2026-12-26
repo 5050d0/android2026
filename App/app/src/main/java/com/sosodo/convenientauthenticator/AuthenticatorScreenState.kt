@@ -2,6 +2,7 @@ package com.sosodo.convenientauthenticator
 
 sealed interface AuthenticatorScreenState {
     data object Loading : AuthenticatorScreenState
+    data object Offline : AuthenticatorScreenState
     data object Empty : AuthenticatorScreenState
     data object EmptySearch : AuthenticatorScreenState
     data class Error(val reason: NetworkError, val blocked: Boolean = false, val firstPage: Boolean = true) : AuthenticatorScreenState
@@ -12,6 +13,7 @@ sealed interface AuthenticatorScreenState {
         val loading: Boolean = false,
         val hasMore: Boolean = false,
         val failure: Error? = null,
+        val stale: Boolean = false,
     ) : AuthenticatorScreenState {
         init {
             require(entries.isNotEmpty())

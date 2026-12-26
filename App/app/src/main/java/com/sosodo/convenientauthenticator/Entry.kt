@@ -19,7 +19,7 @@ data class Entry(
     val uuid: UUID = UUID.randomUUID(),
     val remoteCode: String? = null,
     val expiresAt: Long = 0,
-    val localCode: String = "",
+    val lastSync: Long = 0,
 ) {
     override fun toString(): String = "Entry(uuid=$uuid)"
 }

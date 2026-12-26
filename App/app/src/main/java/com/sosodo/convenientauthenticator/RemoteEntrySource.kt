@@ -15,6 +15,8 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
 
+internal const val PAGE_SIZE = 3
+
 internal interface EntryApi {
     @GET("entries")
     suspend fun entries(
@@ -83,7 +85,7 @@ internal class RemoteEntrySource(
     )
 
     suspend fun load(query: String, group: String, page: Int, ids: List<String> = emptyList()): Page = try {
-        val dto = api.entries(query, group, page, ids.size.takeIf { it > 0 } ?: 3, ids)
+        val dto = api.entries(query, group, page, ids.size.takeIf { it > 0 } ?: PAGE_SIZE, ids)
         Page(dto.items.map { it.toEntry() }, dto.hasMore)
     } catch (e: HttpException) {
         e.response()?.errorBody()?.close()

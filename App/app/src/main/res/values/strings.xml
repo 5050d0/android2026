@@ -41,5 +41,6 @@
     <string name="network_timeout">Сервер не ответил вовремя</string>
     <string name="invalid_data">Некорректные данные сервера</string>
     <string name="network_offline">Нет связи с сервером</string>
-    <string name="network_offline_hint">Доступны только локальные аккаунты</string>
+    <string name="network_offline_hint">Кеша тоже нет</string>
+    <string name="stale_entries">Данные с сервера могут быть устаревшими</string>
 </resources>

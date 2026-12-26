@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -149,6 +149,10 @@ fun AuthenticatorScreen(
                 )
             }
 
+            AuthenticatorScreenState.Offline -> AuthenticatorStatusContent(statusModifier) {
+                NetworkFailure(AuthenticatorScreenState.Error(NetworkError.Offline), onAction)
+            }
+
             is AuthenticatorScreenState.Error -> AuthenticatorStatusContent(statusModifier) {
                 NetworkFailure(screenState, onAction)
             }
@@ -214,8 +218,11 @@ private fun AuthenticatorEntryList(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (content.stale) {
+            item { Text(stringResource(R.string.stale_entries), color = MaterialTheme.colorScheme.error) }
+        }
         if (content.failure?.firstPage == true) {
-            item { NetworkFailure(content.failure, onAction) }
+            item { NetworkFailure(content.failure, onAction, content.stale) }
         }
         items(content.entries, key = { it.id }) { entry ->
             val selected = entry.id == selectedEntryId
@@ -246,6 +253,7 @@ private fun AuthenticatorEntryList(
 private fun NetworkFailure(
     failure: AuthenticatorScreenState.Error,
     onAction: (AuthenticatorAction) -> Unit,
+    hasCache: Boolean = false,
 ) {
     val message = when (failure.reason) {
         NetworkError.Unauthorized -> R.string.auth_required
@@ -265,7 +273,7 @@ private fun NetworkFailure(
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
-        if (failure.reason == NetworkError.Offline && failure.firstPage) {
+        if (failure.reason == NetworkError.Offline && failure.firstPage && !hasCache) {
             Text(
                 text = stringResource(R.string.network_offline_hint),
                 style = MaterialTheme.typography.bodyMedium,
@@ -331,8 +339,8 @@ private fun AuthenticatorAppBar(
 
         IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
             Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.more_options),
+                imageVector = Icons.Default.Refresh,
+                contentDescription = stringResource(R.string.refresh),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -405,7 +413,7 @@ private fun AuthenticatorStatusContent(
     )
 }
 
-private val PreviewEntries = createExampleEntries().map { it.withGroup(exampleGroups) }
+private val PreviewEntries = createExampleEntries()
 
 @Preview(name = "Authenticator - Light", showBackground = true)
 @Preview(

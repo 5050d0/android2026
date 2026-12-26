@@ -1,9 +1,9 @@
 package com.sosodo.convenientauthenticator
 
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.runBlocking
@@ -12,8 +12,13 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 class RemoteEntrySourceTest {
     private val server = MockWebServer()
@@ -21,9 +26,11 @@ class RemoteEntrySourceTest {
     private val item = """{"id":"10000000-0000-4000-8000-000000000001","issuer":"Git Lab",
         "username":"test@example.org","group":"Work","code":"012345"}"""
 
-    @After fun close() = server.shutdown()
+    @After
+    fun close() = server.shutdown()
 
-    @Test fun requestAndMapping() = runBlocking {
+    @Test
+    fun requestAndMapping() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"items":[$item],"hasMore":true}"""))
         val page = source.load("Git Lab", "Work", 1)
         val request = server.takeRequest()
@@ -39,7 +46,8 @@ class RemoteEntrySourceTest {
         assertTrue(entry.secret.isEmpty())
     }
 
-    @Test fun httpErrorsIgnoreUntrustedBodies() = runBlocking {
+    @Test
+    fun httpErrorsIgnoreUntrustedBodies() = runBlocking {
         for ((status, expected) in mapOf(
             401 to NetworkError.Unauthorized, 404 to NetworkError.Missing,
             409 to NetworkError.Conflict, 429 to NetworkError.RateLimited,
@@ -50,12 +58,14 @@ class RemoteEntrySourceTest {
         }
     }
 
-    @Test fun malformedJson() = runBlocking {
+    @Test
+    fun malformedJson() = runBlocking {
         server.enqueue(MockResponse().setBody("{"))
         assertEquals(NetworkError.InvalidData, source.load("", "All", 1).error)
     }
 
-    @Test fun timeout() = runBlocking {
+    @Test
+    fun timeout() = runBlocking {
         val client = OkHttpClient.Builder().addInterceptor {
             it.withReadTimeout(100, TimeUnit.MILLISECONDS).proceed(it.request())
         }.build()
@@ -64,7 +74,8 @@ class RemoteEntrySourceTest {
         assertEquals(NetworkError.Timeout, slow.load("", "All", 1).error)
     }
 
-    @Test fun cancellation() = runBlocking {
+    @Test
+    fun cancellation() = runBlocking {
         server.enqueue(MockResponse().setBody("{}").setBodyDelay(1, TimeUnit.SECONDS))
         val request = async(Dispatchers.IO) { source.load("", "All", 1) }
         assertNotNull(server.takeRequest(3, TimeUnit.SECONDS))
@@ -77,13 +88,20 @@ class RemoteEntrySourceTest {
         }
     }
 
-    @Test fun retrySecondPagePreservesFirst() = runBlocking {
+    @Test
+    fun retrySecondPagePreservesFirst() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"items":[$item],"hasMore":true}"""))
         server.enqueue(MockResponse().setResponseCode(500))
-        val second = item.replace("000001","000002")
+        val second = item.replace("000001", "000002")
         server.enqueue(MockResponse().setBody("""{"items":[$second],"hasMore":false}"""))
-        val repository = AuthenticatorRepository(source)
-        withTimeout(5000) {
+        val store = object : EntryStore {
+            override val entries = MutableStateFlow(emptyList<Entry>())
+            override suspend fun save(entries: List<Entry>) {
+                this.entries.value = this.entries.value + entries
+            }
+        }
+        val repository = AuthenticatorRepository(store, source)
+        withTimeout(5.seconds) {
             repository.search("Git Lab", "Work").takeWhile { result ->
                 if (result.loading) return@takeWhile true
                 if (result.hasMore || result.error != null) {
