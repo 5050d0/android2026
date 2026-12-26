@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,9 +127,14 @@ private fun EntryEditFields(
 @Composable
 internal fun EntryDetailPlaceholder() {
     Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(stringResource(R.string.select_entry), textAlign = TextAlign.Center)
+        Text(
+            stringResource(R.string.select_entry), textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }

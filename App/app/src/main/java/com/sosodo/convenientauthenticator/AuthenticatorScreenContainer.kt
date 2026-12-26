@@ -1,6 +1,8 @@
 package com.sosodo.convenientauthenticator
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -72,7 +74,9 @@ internal fun AuthenticatorScreenContainer(viewModel: AuthenticatorViewModel) {
 
     NavDisplay(
         backStack = backStack,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface),
         onBack = ::navigateBack,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
         sceneStrategies = listOf(listDetailStrategy),

@@ -3,6 +3,7 @@ package com.sosodo.convenientauthenticator
 sealed interface AuthenticatorScreenState {
     data object Loading : AuthenticatorScreenState
     data object Empty : AuthenticatorScreenState
+    data object EmptySearch : AuthenticatorScreenState
     data object Error : AuthenticatorScreenState
     data object PermissionRequested : AuthenticatorScreenState
 
