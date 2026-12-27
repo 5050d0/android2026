@@ -7,6 +7,9 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.await
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -31,7 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private val Context.settings by preferencesDataStore("settings")
+internal val Context.settings by preferencesDataStore("settings")
 private val GROUP_KEY = stringPreferencesKey("authenticator.group")
 private const val DRAFT_KEY = "authenticator.draft"
 private const val QUERY_KEY = "authenticator.query"
@@ -44,11 +48,22 @@ class AuthenticatorViewModel(
     private val savedState: SavedStateHandle,
 ) : AndroidViewModel(application) {
     private val settings = application.settings
-    private val repository = AuthenticatorRepository(
-        LocalDataSource(AuthenticatorDatabase.open(application).entries())
-    )
+    private val dao = AuthenticatorDatabase.open(application).entries()
+    private val repository = AuthenticatorRepository(LocalDataSource(dao))
+    private val manager = WorkManager.getInstance(application)
+    private val work = manager.getWorkInfosForUniqueWorkFlow(SYNC_NAME)
+        .map { jobs -> jobs.firstOrNull { !it.state.isFinished }?.state }
+        .distinctUntilChanged()
     private val accounts =
         repository.entries.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    init {
+        viewModelScope.launch {
+            dao.syncState().drop(1).collect { sync ->
+                if (sync?.status == "done") repository.onFullSync()
+            }
+        }
+    }
+
     private val clock = MutableStateFlow(System.currentTimeMillis() / 1000)
 
     internal suspend fun runClock(detailId: () -> String?) = coroutineScope {
@@ -104,7 +119,22 @@ class AuthenticatorViewModel(
                 .catch { emit(AuthenticatorScreenState.Error(NetworkError.Unknown)) }
         }
 
-    val uiState = combine(formState, query, group, results.onStart {
+    private val formWithSync = combine(formState, settings.data, dao.syncState(), work) {
+        form, preferences, sync, job ->
+        val message = when {
+            job == WorkInfo.State.RUNNING -> R.string.sync_running
+            job != null && sync?.status == "retry" -> R.string.sync_retry
+            job != null -> R.string.sync_waiting
+            sync?.status == "failed" -> R.string.sync_failed
+            else -> null
+        }
+        form.copy(
+            notifyChanges = preferences[NOTIFY_CHANGES] ?: false,
+            syncing = job != null, syncMessage = message, syncedPages = sync?.pages ?: 0,
+        )
+    }
+
+    val uiState = combine(formWithSync, query, group, results.onStart {
         emit(AuthenticatorScreenState.Loading)
     }) { state, text, selectedGroup, screen ->
         state.copy(searchQuery = text, selectedGroup = selectedGroup, screenState = screen)
@@ -149,7 +179,14 @@ class AuthenticatorViewModel(
             is AuthenticatorAction.LinkChanged -> changeLink(action.link)
             AuthenticatorAction.AddEntryDismissed -> closeAddEntry()
             AuthenticatorAction.AddEntrySubmitted -> viewModelScope.launch { addEntry() }
-            AuthenticatorAction.MenuClicked -> retry.update { it + 1 }
+            AuthenticatorAction.Sync -> manager.syncEntries()
+            AuthenticatorAction.CancelSync -> viewModelScope.launch {
+                manager.cancelUniqueWork(SYNC_NAME).await()
+                dao.lastSync()?.let { dao.setSync(it.copy(status = "cancelled")) }
+            }
+            is AuthenticatorAction.NotifyChanges -> viewModelScope.launch {
+                settings.edit { it[NOTIFY_CHANGES] = action.enabled }
+            }
             AuthenticatorAction.PermissionDeny -> retry.update { it + 1 }
             AuthenticatorAction.PermissonOpenSettings -> Unit
             is AuthenticatorAction.MessageShown -> messageShown(action.id)

@@ -10,7 +10,9 @@ sealed interface AuthenticatorAction {
     data class LinkChanged(val link: String) : AuthenticatorAction
     data object AddEntryDismissed : AuthenticatorAction
     data object AddEntrySubmitted : AuthenticatorAction
-    data object MenuClicked : AuthenticatorAction
+    data object Sync : AuthenticatorAction
+    data object CancelSync : AuthenticatorAction
+    data class NotifyChanges(val enabled: Boolean) : AuthenticatorAction
     data object PermissonOpenSettings : AuthenticatorAction
     data object PermissionDeny : AuthenticatorAction
     data class MessageShown(val id: Long) : AuthenticatorAction

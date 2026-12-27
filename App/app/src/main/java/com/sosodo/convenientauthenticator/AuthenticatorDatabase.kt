@@ -72,6 +72,28 @@ internal abstract class EntryDao {
     @Query("SELECT * FROM entries ORDER BY remote, rowid")
     abstract fun observe(): Flow<List<GroupedEntry>>
 
+    @Query("SELECT * FROM sync_state WHERE id = 1")
+    abstract fun syncState(): Flow<SyncState?>
+
+    @Query("SELECT * FROM sync_state WHERE id = 1")
+    abstract suspend fun lastSync(): SyncState?
+
+    @Upsert
+    abstract suspend fun setSync(state: SyncState)
+
+    @Query("DELETE FROM entries WHERE remote = 1")
+    protected abstract suspend fun clearRemote()
+
+    @Query("SELECT id FROM entries WHERE remote = 0")
+    protected abstract suspend fun localIds(): List<String>
+
+    @Transaction
+    open suspend fun replaceRemote(rows: List<EntryEntity>, state: SyncState) {
+        clearRemote()
+        save(rows)
+        setSync(state)
+    }
+
     @Upsert
     protected abstract suspend fun saveGroups(groups: List<GroupEntity>)
 
@@ -80,12 +102,16 @@ internal abstract class EntryDao {
 
     @Transaction
     open suspend fun save(rows: List<EntryEntity>) {
+        if (rows.any { it.remote }) {
+            val local = localIds().toSet()
+            require(rows.none { it.remote && it.id in local })
+        }
         saveGroups(rows.map { GroupEntity(it.groupName) }.distinct())
         saveEntries(rows)
     }
 }
 
-@Database(entities = [GroupEntity::class, EntryEntity::class], version = 2, exportSchema = false)
+@Database(entities = [GroupEntity::class, EntryEntity::class, SyncState::class], version = 3, exportSchema = false)
 internal abstract class AuthenticatorDatabase : RoomDatabase() {
     abstract fun entries(): EntryDao
 
@@ -93,6 +119,13 @@ internal abstract class AuthenticatorDatabase : RoomDatabase() {
         private val migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE entries ADD COLUMN lastSync INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val syncMigration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE sync_state (id INTEGER NOT NULL PRIMARY KEY,
+                    status TEXT NOT NULL, pages INTEGER NOT NULL, snapshot TEXT)""")
             }
         }
 
@@ -115,7 +148,7 @@ internal abstract class AuthenticatorDatabase : RoomDatabase() {
         fun open(context: Context): AuthenticatorDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, AuthenticatorDatabase::class.java, "authenticator.db"
-            ).addCallback(examples).addMigrations(migration).build().also { instance = it }
+            ).addCallback(examples).addMigrations(migration, syncMigration).build().also { instance = it }
         }
     }
 }

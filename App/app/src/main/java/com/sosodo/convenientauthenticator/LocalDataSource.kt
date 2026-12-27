@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+internal fun Entry.remoteRow(now: Long) = EntryEntity(
+    uuid.toString(), issuer, username, group, period, digits, hashAlgorithm.name, null, true, now,
+)
+
 internal interface EntryStore {
     val entries: Flow<List<Entry>>
     suspend fun save(entries: List<Entry>)
@@ -34,14 +38,18 @@ internal class LocalDataSource(private val dao: EntryDao) : EntryStore {
 
     override suspend fun save(entries: List<Entry>) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis() / 1000
-        dao.save(entries.map {
-            val remote = it.remoteCode != null
-            val id = it.uuid.toString()
-            EntryEntity(
-                id, it.issuer, it.username, it.group, it.period, it.digits, it.hashAlgorithm.name,
-                if (remote) null else encrypt(it.secret, id), remote, if (remote) now else 0,
-            )
-        })
+        val rows = entries.map { entry ->
+            if (entry.remoteCode != null) {
+                entry.remoteRow(now)
+            } else {
+                val id = entry.uuid.toString()
+                EntryEntity(
+                    id, entry.issuer, entry.username, entry.group, entry.period, entry.digits,
+                    entry.hashAlgorithm.name, encrypt(entry.secret, id), false, 0,
+                )
+            }
+        }
+        dao.save(rows)
     }
 
     private val key by lazy {

@@ -1,6 +1,14 @@
 package com.sosodo.convenientauthenticator
 
 import android.content.res.Configuration
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,8 +94,17 @@ fun AuthenticatorScreen(
             ) {
                 AuthenticatorAppBar(
                     onAdd = { onAction(AuthenticatorAction.AddEntryClicked) },
-                    onMenu = { onAction(AuthenticatorAction.MenuClicked) },
+                    state = state,
+                    onAction = onAction,
                 )
+                state.syncMessage?.let { message ->
+                    Text(
+                        stringResource(message, state.syncedPages),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (state.syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = { onAction(AuthenticatorAction.QueryChanged(it)) },
@@ -311,8 +328,12 @@ private fun NetworkFailure(
 @Composable
 private fun AuthenticatorAppBar(
     onAdd: () -> Unit,
-    onMenu: () -> Unit,
+    state: AuthenticatorUiState,
+    onAction: (AuthenticatorAction) -> Unit,
 ) {
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        onAction(AuthenticatorAction.NotifyChanges(it))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -337,10 +358,28 @@ private fun AuthenticatorAppBar(
             )
         }
 
-        IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
+        IconToggleButton(
+            checked = state.notifyChanges,
+            onCheckedChange = { enabled ->
+                if (enabled && Build.VERSION.SDK_INT >= 33) {
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else onAction(AuthenticatorAction.NotifyChanges(enabled))
+            },
+        ) {
             Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.refresh),
+                if (state.notifyChanges) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                contentDescription = stringResource(R.string.notify_changes),
+                tint = if (state.notifyChanges) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        IconButton(onClick = {
+            onAction(if (state.syncing) AuthenticatorAction.CancelSync else AuthenticatorAction.Sync)
+        }) {
+            Icon(
+                imageVector = if (state.syncing) Icons.Default.Close else Icons.Default.Refresh,
+                contentDescription = stringResource(if (state.syncing) R.string.cancel_sync else R.string.refresh),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

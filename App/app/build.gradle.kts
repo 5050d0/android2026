@@ -38,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.work.runtime)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)

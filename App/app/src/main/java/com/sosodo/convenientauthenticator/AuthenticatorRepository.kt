@@ -6,9 +6,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.withTimeoutOrNull
 
-internal val CACHE_TTL = 5.minutes
+internal val CACHE_TTL = 15.minutes
 
 internal class AuthenticatorRepository(
     private val local: EntryStore,
@@ -18,6 +17,7 @@ internal class AuthenticatorRepository(
 
     private val codes = MutableStateFlow<Map<UUID, Code>>(emptyMap())
     private val next = MutableStateFlow(0)
+    private val completedSync = MutableSharedFlow<Unit>()
     private val attempted = mutableMapOf<UUID, Long>()
 
     val entries = combine(local.entries, codes) { rows, current ->
@@ -45,6 +45,8 @@ internal class AuthenticatorRepository(
         codes.update { it + fresh }
     }
 
+    suspend fun onFullSync() = completedSync.emit(Unit)
+
     fun loadMore() = next.update { it + 1 }
 
     fun signIn(token: String) {
@@ -59,12 +61,16 @@ internal class AuthenticatorRepository(
                 ))
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun search(query: String, group: String) = pages(query, group).flatMapLatest { page ->
-        entries.map { list ->
-            val matches = list.filter { it.matches(query, group) }
-            page.copy(matches = matches, noAccounts = list.isEmpty())
+    fun search(query: String, group: String) = completedSync.map { true }
+        .onStart { emit(false) }
+        .flatMapLatest { synced ->
+            if (synced) flowOf(SearchResult()) else pages(query, group)
+        }.flatMapLatest { page ->
+            entries.map { list ->
+                val matches = list.filter { it.matches(query, group) }
+                page.copy(matches = matches, noAccounts = list.isEmpty())
+            }
         }
-    }
 
     private fun pages(query: String, group: String) = flow {
         var page = 1
@@ -82,10 +88,6 @@ internal class AuthenticatorRepository(
                     delay(5.seconds)
                 }
                 emit(failure)
-                if (response.error != NetworkError.Offline && response.error != NetworkError.Timeout) {
-                    next.first { it != request }
-                    continue
-                }
             } else {
                 local.save(response.items)
                 rememberCodes(response.items)
@@ -95,9 +97,10 @@ internal class AuthenticatorRepository(
                     continue
                 }
                 emit(SearchResult(hasMore = response.hasMore))
-                if (response.hasMore) page++
+                if (!response.hasMore) break
+                page++
             }
-            if (withTimeoutOrNull(CACHE_TTL) { next.first { it != request } } == null) page = 1
+            next.first { it != request }
         }
     }
 
