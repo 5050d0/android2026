@@ -2,8 +2,21 @@ package com.sosodo.convenientauthenticator
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.await
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,15 +25,18 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private const val GROUP_KEY = "authenticator.group"
+internal val Context.settings by preferencesDataStore("settings")
+private val GROUP_KEY = stringPreferencesKey("authenticator.group")
 private const val DRAFT_KEY = "authenticator.draft"
 private const val QUERY_KEY = "authenticator.query"
 private const val DETAIL_REQUEST_KEY = "authenticator.detailRequest"
@@ -28,11 +44,55 @@ private const val IMPORT_LINK_KEY = "authenticator.importLink"
 private const val EDIT_DRAFT_KEY = "authenticator.editDraft"
 
 class AuthenticatorViewModel(
+    application: Application,
     private val savedState: SavedStateHandle,
-) : ViewModel() {
-    private val repository = AuthenticatorRepository()
+) : AndroidViewModel(application) {
+    private val settings = application.settings
+    private val dao = AuthenticatorDatabase.open(application).entries()
+    private val repository = AuthenticatorRepository(LocalDataSource(dao))
+    private val manager = WorkManager.getInstance(application)
+    private val work = manager.getWorkInfosForUniqueWorkFlow(SYNC_NAME)
+        .map { jobs -> jobs.firstOrNull { !it.state.isFinished }?.state }
+        .distinctUntilChanged()
+    private val accounts =
+        repository.entries.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    init {
+        viewModelScope.launch {
+            dao.syncState().drop(1).collect { sync ->
+                if (sync?.status == "done") repository.onFullSync()
+            }
+        }
+    }
+
+    private val clock = MutableStateFlow(System.currentTimeMillis() / 1000)
+
+    internal suspend fun runClock(detailId: () -> String?) = coroutineScope {
+        var request: Job? = null
+        while (isActive) {
+            val now = System.currentTimeMillis() / 1000
+            clock.value = now
+            if (request?.isActive != true) {
+                val screen = uiState.value.screenState as? AuthenticatorScreenState.Content
+                val ids =
+                    screen?.entries.orEmpty().filter { it.remote }.map { it.id }.toMutableSet()
+                detailId()?.let { ids.add(it) }
+                val visible = accounts.value.filter { it.uuid.toString() in ids }
+                if (visible.any { it.remoteCode != null && it.expiresAt <= now }) {
+                    request = launch { repository.refreshRemote(visible, now) }
+                }
+            }
+            delay((1000 - System.currentTimeMillis() % 1000).milliseconds)
+        }
+    }
+
     private val query = savedState.getStateFlow(QUERY_KEY, "")
-    private val group = savedState.getStateFlow(GROUP_KEY, ALL_GROUP)
+    private val group = settings.data.map { it[GROUP_KEY] ?: ALL_GROUP }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ALL_GROUP)
+
+    private fun selectGroup(value: String) {
+        viewModelScope.launch { settings.edit { it[GROUP_KEY] = value } }
+    }
+
     private val retry = MutableStateFlow(0)
     private var nextMessageId = 0L
 
@@ -54,12 +114,27 @@ class AuthenticatorViewModel(
     ) { text, selectedGroup, _ -> text to selectedGroup }
         .flatMapLatest { (text, selectedGroup) ->
             repository.search(text, selectedGroup)
-                .map { result -> result.toScreenState() }
+                .combine(clock) { result, now -> result.toScreenState(now) }
                 .onStart { emit(AuthenticatorScreenState.Loading) }
-                .catch { emit(AuthenticatorScreenState.Error) }
+                .catch { emit(AuthenticatorScreenState.Error(NetworkError.Unknown)) }
         }
 
-    val uiState = combine(formState, query, group, results.onStart {
+    private val formWithSync = combine(formState, settings.data, dao.syncState(), work) {
+        form, preferences, sync, job ->
+        val message = when {
+            job == WorkInfo.State.RUNNING -> R.string.sync_running
+            job != null && sync?.status == "retry" -> R.string.sync_retry
+            job != null -> R.string.sync_waiting
+            sync?.status == "failed" -> R.string.sync_failed
+            else -> null
+        }
+        form.copy(
+            notifyChanges = preferences[NOTIFY_CHANGES] ?: false,
+            syncing = job != null, syncMessage = message, syncedPages = sync?.pages ?: 0,
+        )
+    }
+
+    val uiState = combine(formWithSync, query, group, results.onStart {
         emit(AuthenticatorScreenState.Loading)
     }) { state, text, selectedGroup, screen ->
         state.copy(searchQuery = text, selectedGroup = selectedGroup, screenState = screen)
@@ -71,23 +146,47 @@ class AuthenticatorViewModel(
 
     internal val detailRequest = savedState.getStateFlow<String?>(DETAIL_REQUEST_KEY, null)
 
-    private fun AuthenticatorRepository.SearchResult.toScreenState(): AuthenticatorScreenState =
+    private fun AuthenticatorRepository.SearchResult.toScreenState(now: Long): AuthenticatorScreenState =
         when {
+            matches.isNotEmpty() -> AuthenticatorScreenState.Content(
+                matches.map { it.toUiState(now) }, loading, hasMore,
+                error?.let { AuthenticatorScreenState.Error(it, blocked, firstPage) },
+                stale = matches.any {
+                    it.remoteCode != null &&
+                            (error != null || now - it.lastSync >= CACHE_TTL.inWholeSeconds)
+                },
+            )
+
+            loading -> AuthenticatorScreenState.Loading
+            error == NetworkError.Offline -> AuthenticatorScreenState.Offline
+            error != null -> AuthenticatorScreenState.Error(error, blocked, firstPage)
             noAccounts -> AuthenticatorScreenState.Empty
-            matches.isEmpty() -> AuthenticatorScreenState.EmptySearch
-            else -> AuthenticatorScreenState.Content(matches.map { it.toUiState() })
+            else -> AuthenticatorScreenState.EmptySearch
         }
 
     fun onAction(action: AuthenticatorAction) {
         when (action) {
+            AuthenticatorAction.LoadMore -> repository.loadMore()
+            is AuthenticatorAction.SignIn -> {
+                repository.signIn(action.token)
+                retry.update { it + 1 }
+            }
+
             AuthenticatorAction.Retry -> retry.update { it + 1 }
             is AuthenticatorAction.QueryChanged -> savedState[QUERY_KEY] = action.query
-            is AuthenticatorAction.GroupSelected -> savedState[GROUP_KEY] = action.group
+            is AuthenticatorAction.GroupSelected -> selectGroup(action.group)
             AuthenticatorAction.AddEntryClicked -> openAddEntry()
             is AuthenticatorAction.LinkChanged -> changeLink(action.link)
             AuthenticatorAction.AddEntryDismissed -> closeAddEntry()
-            AuthenticatorAction.AddEntrySubmitted -> addEntry()
-            AuthenticatorAction.MenuClicked -> Unit
+            AuthenticatorAction.AddEntrySubmitted -> viewModelScope.launch { addEntry() }
+            AuthenticatorAction.Sync -> manager.syncEntries()
+            AuthenticatorAction.CancelSync -> viewModelScope.launch {
+                manager.cancelUniqueWork(SYNC_NAME).await()
+                dao.lastSync()?.let { dao.setSync(it.copy(status = "cancelled")) }
+            }
+            is AuthenticatorAction.NotifyChanges -> viewModelScope.launch {
+                settings.edit { it[NOTIFY_CHANGES] = action.enabled }
+            }
             AuthenticatorAction.PermissionDeny -> retry.update { it + 1 }
             AuthenticatorAction.PermissonOpenSettings -> Unit
             is AuthenticatorAction.MessageShown -> messageShown(action.id)
@@ -100,22 +199,22 @@ class AuthenticatorViewModel(
 
             is AuthenticatorAction.EditChanged -> updateEditDraft(action.draft)
             AuthenticatorAction.EditDismissed -> clearEditDraft()
-            AuthenticatorAction.EditSaved -> saveEdit()
+            AuthenticatorAction.EditSaved -> viewModelScope.launch { saveEdit() }
         }
     }
 
     internal fun entry(id: String): EntryUiState? =
-        repository.entry(id)?.toUiState()
+        accounts.value.firstOrNull { it.uuid.toString() == id }?.toUiState()
 
-    internal fun observeEntry(id: String) = repository.observeEntry(id).map { account ->
-        account?.toUiState()
+    internal fun observeEntry(id: String) = accounts.combine(clock) { list, now ->
+        list.firstOrNull { it.uuid.toString() == id }?.toUiState(now)
     }.distinctUntilChanged()
 
     private fun openEntryLink(id: String) {
         closeAddEntry()
         entry(id)?.let { account ->
             savedState[QUERY_KEY] = ""
-            if (group.value != account.group) savedState[GROUP_KEY] = ALL_GROUP
+            if (group.value != account.group) selectGroup(ALL_GROUP)
         }
         savedState[DETAIL_REQUEST_KEY] = id
     }
@@ -131,11 +230,12 @@ class AuthenticatorViewModel(
         formState.update { it.copy(editDraft = null) }
     }
 
-    private fun saveEdit() {
+    private suspend fun saveEdit() {
         val draft = formState.value.editDraft ?: return
         if (!draft.canSave) return
 
-        val account = repository.entry(draft.id) ?: return
+        val account = accounts.value.firstOrNull { it.uuid.toString() == draft.id } ?: return
+        if (account.remoteCode != null) return
         repository.save(
             account.copy(
                 issuer = draft.issuer.trim(),
@@ -166,7 +266,7 @@ class AuthenticatorViewModel(
         formState.update { it.copy(addEntry = null) }
     }
 
-    private fun addEntry() {
+    private suspend fun addEntry() {
         val state = formState.value
         val draft = state.addEntry ?: return
         val link = draft.link.trim()

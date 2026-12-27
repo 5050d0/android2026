@@ -37,6 +37,12 @@ internal fun AuthenticatorScreenContainer(viewModel: AuthenticatorViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.runClock { (backStack.lastOrNull() as? AuthenticatorDestination.Detail)?.id }
+        }
+    }
+
     fun navigateBack() {
         if (backStack.size <= 1) return
         viewModel.onAction(AuthenticatorAction.EditDismissed)

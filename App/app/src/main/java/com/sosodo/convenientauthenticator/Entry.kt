@@ -17,8 +17,9 @@ data class Entry(
     val digits: Int = 6,
     val group: String = "",
     val uuid: UUID = UUID.randomUUID(),
+    val remoteCode: String? = null,
+    val expiresAt: Long = 0,
+    val lastSync: Long = 0,
 ) {
-    fun getCode(): Int = 555444
-
     override fun toString(): String = "Entry(uuid=$uuid)"
 }

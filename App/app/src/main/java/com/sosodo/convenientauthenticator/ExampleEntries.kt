@@ -2,20 +2,14 @@ package com.sosodo.convenientauthenticator
 
 import java.util.UUID
 
-var exampleIds = List(4) {
-    UUID.fromString("00000000-0000-4000-8000-${(it).toString().padStart(12, '0')}")
-}
-
-internal val exampleGroups = mapOf(
-    exampleIds[0] to "Personal",
-    exampleIds[1] to "Other",
-    exampleIds[2] to "Work",
-    exampleIds[3] to "Personal",
+internal fun createExampleEntries() = listOf(
+    example(0, "Google", "example@gmail.com", "Personal"),
+    example(1, "Yandex", "example2@ya.ru", "Other"),
+    example(2, "Github", "example@gmail.com", "Work"),
+    example(3, "Google", "example@gmail.com", "Personal"),
 )
 
-internal fun createExampleEntries() = listOf(
-    Entry(uuid = exampleIds[0], issuer = "Google", username = "example@gmail.com"),
-    Entry(uuid = exampleIds[1], issuer = "Yandex", username = "example2@ya.ru"),
-    Entry(uuid = exampleIds[2], issuer = "Github", username = "example@gmail.com"),
-    Entry(uuid = exampleIds[3], issuer = "Google", username = "example@gmail.com"),
+private fun example(index: Int, issuer: String, username: String, group: String) = Entry(
+    uuid = UUID.fromString("00000000-0000-4000-8000-${index.toString().padStart(12, '0')}"),
+    issuer = issuer, username = username, group = group,
 )

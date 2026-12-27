@@ -75,6 +75,13 @@ internal fun EntryDetailScreen(
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                if (entry.remote) {
+                    Text(entry.issuer, style = MaterialTheme.typography.titleLarge)
+                    Text(entry.username)
+                    Text(entry.group)
+                    Text(stringResource(R.string.remote_entry))
+                    return@Column
+                }
                 val savedFields = entry.toEditDraft()
                 val fields = draft ?: savedFields
                 EntryEditFields(

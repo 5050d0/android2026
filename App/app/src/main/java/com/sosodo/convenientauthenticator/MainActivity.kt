@@ -1,6 +1,10 @@
 package com.sosodo.convenientauthenticator
 
 import android.content.Intent
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -18,6 +22,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.i(tag, "onCreate: restoringState=${savedInstanceState != null}")
         enableEdgeToEdge()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "schedule-$SYNC_NAME", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SyncSchedule>(15, TimeUnit.MINUTES).build(),
+        )
 
         if (savedInstanceState == null) handleLink(intent)
 
