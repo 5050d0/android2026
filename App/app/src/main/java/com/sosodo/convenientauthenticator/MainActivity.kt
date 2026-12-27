@@ -7,8 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import com.sosodo.convenientauthenticator.ui.*
 import com.sosodo.convenientauthenticator.ui.theme.ConvenientAuthenticatorTheme
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     val tag = "MainActivityLifecycle"
 
@@ -18,7 +21,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.i(tag, "onCreate: restoringState=${savedInstanceState != null}")
         enableEdgeToEdge()
-
         if (savedInstanceState == null) handleLink(intent)
 
         setContent {

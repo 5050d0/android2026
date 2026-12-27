@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Convenient Authenticator"
-include(":app")
+include(":app", ":feature:authenticator")
